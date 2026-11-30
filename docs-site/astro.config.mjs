@@ -9,9 +9,9 @@ export default defineConfig({
       logo: {
         src: './src/assets/jambot_icon.png',
       },
-      social: {
-        github: 'https://github.com/asachs01/jambot',
-      },
+      social: [
+        { icon: 'github', label: 'GitHub', href: 'https://github.com/asachs01/jambot' },
+      ],
       customCss: [
         './src/styles/custom.css',
       ],
