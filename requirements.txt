@@ -5,10 +5,10 @@ discord.py==2.3.2
 spotipy==2.25.2
 
 # Environment Variables
-python-dotenv==1.2.2
+python-dotenv==1.2.4
 
 # Database
-psycopg2-binary==2.9.9
+psycopg2-binary==2.9.13
 
 # Redis (for rate limiting)
 # NOTE: Task spec requires aioredis==2.1.0, but it's incompatible with Python 3.14
@@ -29,7 +29,7 @@ Flask==3.1.3
 gunicorn==22.0.0
 
 # HTTP Client for Premium API
-aiohttp==3.14.4
+aiohttp==3.14.5
 httpx>=0.25.0  # used by src/intent_parser.py (also pulled in by openai)
 
 # Password Hashing for Premium Token Storage
@@ -41,10 +41,10 @@ openai>=1.0.0
 anthropic>=0.8.0
 
 # Testing
-pytest==9.0.3
-pytest-asyncio==1.3.0
-pytest-cov==7.0.0
-pytest-mock==3.14.0
+pytest==9.2.0
+pytest-asyncio==1.5.0
+pytest-cov==7.1.0
+pytest-mock==3.17.0
 fakeredis==2.25.1
 
 # LLM Prompt Generation
