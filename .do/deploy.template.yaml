@@ -39,6 +39,9 @@ spec:
         - key: SPOTIFY_REDIRECT_URI
           scope: RUN_TIME
           value: ${APP_URL}/callback
+        - key: JAMBOT_LINK_SECRET
+          scope: RUN_TIME
+          type: SECRET
         - key: DATABASE_URL
           scope: RUN_TIME
           type: SECRET

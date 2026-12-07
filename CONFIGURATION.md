@@ -100,6 +100,16 @@ DISCORD_ADMIN_ID="987654321098765432"
 
 **Note:** The bot will use database configuration if available, falling back to environment variables only if no configuration exists in the database.
 
+## Spotify setup links
+
+`/jambot-spotify-setup` DMs the admin a personal link that is signed with `JAMBOT_LINK_SECRET`,
+tied to that server and user, and expires after 15 minutes. Open it in the same browser you finish
+the Spotify login in. Set the secret to a long random value (for example
+`python -c "import secrets; print(secrets.token_urlsafe(48))"`); on DigitalOcean add it as an
+encrypted (`SECRET`) environment variable. Without it the command tells the admin that setup links
+are disabled; servers that are already connected keep working. Changing the secret only invalidates
+links that haven't been used yet.
+
 ## Permissions
 
 Only users with **Administrator** permissions in the Discord server can run `/jambot-setup`.

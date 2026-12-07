@@ -858,9 +858,17 @@ class JambotCommands:
                     f"in guild {interaction.guild_id}"
                 )
 
-                # Generate auth URL for this guild and user
-                from src.config import Config
-                auth_url = f"{Config.SPOTIFY_REDIRECT_URI.rsplit('/', 1)[0]}/spotify/auth/{interaction.guild_id}/{interaction.user.id}"
+                # Signed link, valid for 15 minutes and tied to this server and admin
+                from src.oauth_links import build_setup_url, LinkSecretNotConfigured
+                try:
+                    auth_url = build_setup_url(interaction.guild_id, interaction.user.id)
+                except LinkSecretNotConfigured:
+                    await interaction.response.send_message(
+                        "❌ Spotify setup links aren't enabled on this bot yet "
+                        "(`JAMBOT_LINK_SECRET` isn't configured). Ask the bot owner to set it.",
+                        ephemeral=True
+                    )
+                    return
 
                 # Send DM to user with authorization link
                 try:
@@ -868,6 +876,7 @@ class JambotCommands:
                         f"🎵 **Spotify Authorization for {interaction.guild.name}**\n\n"
                         f"Click the link below to connect your Spotify account:\n"
                         f"{auth_url}\n\n"
+                        f"This link is personal to you and expires in 15 minutes. Don't share it.\n\n"
                         f"This will allow JamBot to create playlists on your behalf for setlists posted in {interaction.guild.name}.\n\n"
                         f"**Important:** Only click this link if you trust this server and want to authorize Spotify access."
                     )

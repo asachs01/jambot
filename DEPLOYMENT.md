@@ -196,7 +196,8 @@ If you have "Auto-Deploy" enabled:
 - Verify redirect URI matches in Spotify dashboard
 - Check that `SPOTIFY_CLIENT_ID` and `SPOTIFY_CLIENT_SECRET` are correct
 - Visit `/` to see authentication status
-- Try re-authenticating by visiting `/auth`
+- Re-authenticate by running `/jambot-spotify-setup` in Discord (the old `/auth` page is disabled)
+- Make sure `JAMBOT_LINK_SECRET` is set; without it setup links are refused
 
 ### Database issues
 
