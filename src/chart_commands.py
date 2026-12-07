@@ -366,6 +366,88 @@ async def transpose_chart_via_api(
     return result.chart
 
 
+class ChartListView(ui.View):
+    """Paginated view for chord chart listings."""
+
+    def __init__(self, db, guild_id: int, status: str, total_pages: int, current_page: int = 0):
+        super().__init__(timeout=300)  # 5 min timeout
+        self.db = db
+        self.guild_id = guild_id
+        self.status = status
+        self.total_pages = total_pages
+        self.current_page = current_page
+
+        # Create page selector dropdown
+        if total_pages > 1:
+            options = [
+                discord.SelectOption(
+                    label=f"Page {i+1}",
+                    value=str(i),
+                    default=(i == current_page)
+                )
+                for i in range(min(total_pages, 25))  # Discord limit: 25 options
+            ]
+            self.page_select = ui.Select(
+                placeholder=f"Page {current_page + 1}/{total_pages}",
+                options=options
+            )
+            self.page_select.callback = self.on_page_select
+            self.add_item(self.page_select)
+
+    async def on_page_select(self, interaction: discord.Interaction):
+        """Handle page selection."""
+        new_page = int(self.page_select.values[0])
+        embed = await self.build_embed(new_page)
+
+        # Update view with new page
+        new_view = ChartListView(
+            self.db, self.guild_id, self.status,
+            self.total_pages, new_page
+        )
+        await interaction.response.edit_message(embed=embed, view=new_view)
+
+    async def build_embed(self, page: int = 0) -> discord.Embed:
+        """Build embed for current page."""
+        offset = page * 10
+        charts, total = self.db.list_chord_charts_filtered(
+            self.guild_id, self.status, limit=10, offset=offset
+        )
+
+        status_emoji = {
+            'pending': '⏳',
+            'approved': '✅',
+            'rejected': '❌',
+            'all': '📋'
+        }
+
+        title = f"{status_emoji.get(self.status, '📋')} Chord Charts"
+        if self.status != 'all':
+            title += f" - {self.status.capitalize()}"
+
+        embed = discord.Embed(
+            title=title,
+            description=f"Showing {len(charts)} of {total} charts",
+            color=discord.Color.blue()
+        )
+
+        if not charts:
+            embed.description = "No charts found."
+            return embed
+
+        for chart in charts:
+            status_icon = status_emoji.get(chart.get('status', 'pending'), '❓')
+            creator = f"<@{chart['created_by']}>" if chart.get('created_by') else 'Unknown'
+
+            embed.add_field(
+                name=f"{status_icon} #{chart['id']}: {chart['title']}",
+                value=f"Status: {chart.get('status', 'pending')} | By: {creator}",
+                inline=False
+            )
+
+        embed.set_footer(text=f"Page {page + 1} of {self.total_pages}")
+        return embed
+
+
 class CreateChartView(ui.View):
     """View with a button to open the chord chart creation modal."""
 
