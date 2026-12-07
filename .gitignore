@@ -71,3 +71,12 @@ tests/samples/
 .claude/
 .serena/
 .swarm/
+
+# Test / coverage artifacts
+.coverage
+htmlcov/
+.pytest_cache/
+.ruff_cache/
+
+# Browser automation scratch
+.playwright-mcp/
