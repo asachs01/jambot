@@ -22,7 +22,6 @@ from typing import Any, Dict, List, Optional
 from src.config import Config
 from src.logger import logger
 from src.song_picker import (
-    CONFIDENT,
     LLM_ERROR,
     NO_CANDIDATES,
     NO_GOOD_MATCH,

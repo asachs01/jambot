@@ -17,7 +17,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional, Sequence
 
-from src.song_picker import CONFIDENT, SongPicker
+from src.song_picker import SongPicker
 
 
 @dataclass

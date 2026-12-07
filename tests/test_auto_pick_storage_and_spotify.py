@@ -3,7 +3,6 @@ import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
-import pytest
 
 from src.song_picker import SongPicker
 from src.song_picker_eval import evaluate

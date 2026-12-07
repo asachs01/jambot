@@ -5,7 +5,7 @@ from typing import Any, Dict, Optional
 import discord
 from discord import app_commands
 
-from src.auto_pick import VALID_MODES, AutoPickService
+from src.auto_pick import AutoPickService
 from src.config import Config
 from src.logger import logger
 from src.song_titles import strip_key_suffix

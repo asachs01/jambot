@@ -2,7 +2,6 @@
 import json
 
 import httpx
-import pytest
 
 from src.song_picker import (
     CONFIDENT, LLM_ERROR, LOW_CONFIDENCE, NO_CANDIDATES, NO_GOOD_MATCH,

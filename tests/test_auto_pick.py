@@ -3,7 +3,6 @@ import json
 from unittest.mock import AsyncMock, MagicMock, patch
 
 import httpx
-import pytest
 
 from src.auto_pick import (
     AutoPickService, AutoPickSettings, all_songs_resolved, build_selections,
