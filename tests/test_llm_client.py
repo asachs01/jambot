@@ -1,6 +1,6 @@
 """Tests for LLM client chord chart generation."""
 import pytest
-from unittest.mock import Mock, patch, MagicMock
+from unittest.mock import patch, MagicMock
 from pydantic import ValidationError
 from src.llm_client import (
     LLMClient,

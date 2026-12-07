@@ -1,7 +1,7 @@
 """LLM system prompt and few-shot examples for TNBGJ bluegrass chord chart generation."""
 import json
 from typing import List, Optional, Dict, Any
-from pydantic import BaseModel, Field
+from pydantic import BaseModel
 from jinja2 import Template
 
 

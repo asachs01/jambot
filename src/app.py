@@ -1,5 +1,4 @@
 """Combined application entry point for web server and Discord bot."""
-import asyncio
 import threading
 import os
 from src.logger import logger

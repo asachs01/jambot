@@ -1,9 +1,8 @@
 """Tests for LLM-powered chord chart commands."""
 import pytest
 import discord
-from unittest.mock import Mock, AsyncMock, patch, MagicMock
+from unittest.mock import Mock, AsyncMock, patch
 from src.chart_commands import ChartCommands, _create_chart_preview_embed
-from src.llm_client import ChartGenerationResponse, Section
 from src.database import Database
 
 

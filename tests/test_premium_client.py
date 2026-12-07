@@ -7,7 +7,6 @@ import asyncio
 from src.premium_client import (
     PremiumClient,
     InvalidTokenError,
-    InsufficientCreditsError,
     APIConnectionError,
     APIServerError,
     PremiumAPIError,

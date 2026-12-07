@@ -7,8 +7,7 @@ import httpx
 
 from src.intent_parser import (
     parse_mention_intent,
-    Intent,
-    IntentResult
+    Intent
 )
 
 

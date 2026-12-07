@@ -1,0 +1,27 @@
+name: Dependency audit
+
+# Kept separate from the test workflow so a newly published advisory does not
+# block unrelated pull requests. Runs weekly and whenever requirements change.
+on:
+  schedule:
+    - cron: "0 13 * * 1"
+  push:
+    branches: [main]
+    paths: [requirements.txt]
+  pull_request:
+    paths: [requirements.txt]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pip-audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: pip install pip-audit
+      - run: pip-audit -r requirements.txt
