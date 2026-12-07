@@ -1,5 +1,4 @@
 """Tests for LLM prompt rendering and validation."""
-import pytest
 import json
 import tiktoken
 from src.llm_prompt import (

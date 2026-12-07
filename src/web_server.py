@@ -1,10 +1,8 @@
 """Web server for Jambot setup and Spotify authentication."""
-from flask import Flask, redirect, request, render_template_string, url_for
+from flask import Flask, redirect, request, render_template_string
 from src.spotify_client import SpotifyClient
 from src.database import Database
-from src.config import Config
 from src.logger import logger
-import os
 import base64
 import json
 
