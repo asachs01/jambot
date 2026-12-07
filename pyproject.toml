@@ -7,20 +7,3 @@ extend-exclude = ["docs-site", ".taskmaster"]
 # Start with correctness only (pyflakes + syntax errors). Style rules can be
 # layered on later without a giant diff.
 select = ["F", "E9"]
-
-[tool.ruff.lint.per-file-ignores]
-# TODO: remove these once the song-selection / approval work has landed.
-# These files are being actively changed on another branch, so their existing
-# pyflakes warnings (unused imports, empty f-strings, unused locals) are
-# baselined here rather than fixed, to avoid merge conflicts.
-"src/bot.py" = ["F401", "F541", "F841"]
-"src/commands.py" = ["F401", "F541", "F841"]
-"src/database.py" = ["F401"]
-"src/setlist_parser.py" = ["F401", "F541"]
-"src/spotify_client.py" = ["F401", "F541", "F841"]
-"tests/test_bot.py" = ["F401", "F841"]
-"tests/test_commands.py" = ["F401", "F841"]
-"tests/conftest.py" = ["F401"]
-"tests/test_database.py" = ["F401"]
-"tests/test_setlist_parser.py" = ["F401"]
-"tests/test_spotify_client.py" = ["F401"]

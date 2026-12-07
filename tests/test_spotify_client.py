@@ -77,7 +77,6 @@ class TestSpotifyCredentials:
     def test_falls_back_to_env_vars(self):
         """Should fall back to environment variables when DB has no credentials."""
         from src.spotify_client import SpotifyClient
-        from src.config import Config
 
         mock_db = MagicMock()
         mock_db.get_bot_configuration.return_value = {

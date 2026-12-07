@@ -1,6 +1,6 @@
 """Tests for the JamBot class."""
 import pytest
-from unittest.mock import MagicMock, AsyncMock, patch, PropertyMock
+from unittest.mock import MagicMock, AsyncMock, patch
 import discord
 
 
@@ -105,7 +105,7 @@ class TestParserCaching:
             mock_task.start = MagicMock()
             bot = JamBot()
 
-            parser = bot.get_parser_for_guild(123456789)
+            bot.get_parser_for_guild(123456789)
 
             # Should not be the default parser
             assert 123456789 in bot._guild_parsers
