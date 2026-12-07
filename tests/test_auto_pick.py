@@ -297,6 +297,22 @@ class TestBotFlow:
         bot.send_approval_workflow.assert_awaited_once()
 
 
+class TestNoApiKey:
+    @patch('src.bot.SpotifyClient')
+    async def test_shadow_and_auto_are_skipped_quietly_without_a_key(self, spotify_cls):
+        for mode in ('shadow', 'auto'):
+            db = fake_db()
+            db.find_song.return_value = None
+            spotify_cls.return_value.search_song.return_value = [track(1)]
+            bot = make_bot(db, AutoPickSettings(mode, 0.85), None)
+            bot.auto_pick.picker.available = False
+            await bot.handle_setlist_message(discord_message())
+            bot.auto_pick.apply.assert_not_called()
+            bot.create_playlist_from_workflow.assert_not_called()
+            bot.send_approval_workflow.assert_awaited_once()
+            db.record_pick_decision.assert_not_called()
+
+
 class TestPlaylistCreation:
     async def test_auto_picks_are_stored_as_auto_and_decisions_resolved(self):
         from src.bot import JamBot

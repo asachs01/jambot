@@ -463,6 +463,10 @@ class JamBot(commands.Bot):
             # Search for songs on Spotify and check database
             guild_id = message.guild.id if message.guild else 0
             settings = self.auto_pick.get_settings(guild_id)
+            if settings.mode != 'off' and not self.auto_pick.picker.available:
+                # No OPENROUTER_API_KEY: skip the judge entirely and quietly (classic flow)
+                logger.debug("Auto-pick mode is %s but no OPENROUTER_API_KEY is set; skipping judge", settings.mode)
+                settings.mode = 'off'
             # In shadow/auto mode the judge does its own (wider) Spotify search.
             song_matches = await self.find_song_matches(
                 setlist_data['songs'], guild_id, search_missing=(settings.mode == 'off')
