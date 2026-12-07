@@ -11,6 +11,8 @@ from src.setlist_parser import SetlistParser
 from src.commands import JambotCommands
 from src.chart_commands import ChartCommands
 from src.rate_limiter import RateLimiter
+from src.auto_pick import AutoPickService, all_songs_resolved, build_selections
+from src.song_titles import strip_key_suffix
 
 
 class JamBot(commands.Bot):
@@ -42,6 +44,9 @@ class JamBot(commands.Bot):
                 max_requests=3,
                 window_seconds=600  # 10 minutes
             )
+
+        # LLM judge for songs with no stored version (off unless enabled per guild or via env)
+        self.auto_pick = AutoPickService(self.db)
 
         self.commands_handler = JambotCommands(self, self.db)
         self.chart_commands = ChartCommands(self, self.db, rate_limiter=self.rate_limiter)
@@ -457,9 +462,50 @@ class JamBot(commands.Bot):
 
             # Search for songs on Spotify and check database
             guild_id = message.guild.id if message.guild else 0
-            song_matches = await self.find_song_matches(setlist_data['songs'], guild_id)
+            settings = self.auto_pick.get_settings(guild_id)
+            if settings.mode != 'off' and not self.auto_pick.picker.available:
+                # No OPENROUTER_API_KEY: skip the judge entirely and quietly (classic flow)
+                logger.debug("Auto-pick mode is %s but no OPENROUTER_API_KEY is set; skipping judge", settings.mode)
+                settings.mode = 'off'
+            # In shadow/auto mode the judge does its own (wider) Spotify search.
+            song_matches = await self.find_song_matches(
+                setlist_data['songs'], guild_id, search_missing=(settings.mode == 'off')
+            )
 
-            # Send approval workflow to admin
+            report = None
+            if settings.mode in ('shadow', 'auto'):
+                try:
+                    report = await self.auto_pick.apply(
+                        guild_id, song_matches, SpotifyClient(guild_id=guild_id), settings
+                    )
+                except Exception as e:
+                    # Never lose a setlist because the judge failed: fall back to classic flow.
+                    logger.error(f"Auto-pick failed, falling back to admin approval: {e}", exc_info=True)
+                    report = None
+                    settings = None
+                    song_matches = await self.find_song_matches(setlist_data['songs'], guild_id)
+
+            if settings and settings.mode == 'auto' and report and all_songs_resolved(song_matches):
+                # Everything has a stored or confident pick: post with no human step.
+                logger.info(
+                    f"Auto-posting setlist for {setlist_data['date']}: "
+                    f"{len(report.auto_approved)} auto-picked, {len(report.stored)} stored"
+                )
+                workflow = {
+                    'setlist_data': setlist_data,
+                    'song_matches': song_matches,
+                    'original_channel_id': message.channel.id,
+                    'guild_id': guild_id,
+                    'selections': build_selections(song_matches),
+                    'message_ids': [],
+                    'auto_posted': True,
+                }
+                await self.create_playlist_from_workflow(workflow)
+                return
+
+            # Otherwise send the approval workflow to admins. In auto mode only the
+            # songs the judge was unsure about need a decision; the rest arrive
+            # pre-selected.
             await self.send_approval_workflow(
                 setlist_data=setlist_data,
                 song_matches=song_matches,
@@ -475,12 +521,16 @@ class JamBot(commands.Bot):
                 guild_id=message.guild.id if message.guild else None
             )
 
-    async def find_song_matches(self, songs: List[Dict], guild_id: int) -> List[Dict[str, Any]]:
+    async def find_song_matches(
+        self, songs: List[Dict], guild_id: int, search_missing: bool = True
+    ) -> List[Dict[str, Any]]:
         """Find Spotify matches for a list of songs within a specific guild.
 
         Args:
             songs: List of song dictionaries with 'title' and 'number'.
             guild_id: Discord guild (server) ID.
+            search_missing: Search Spotify (top 3) for songs without a stored version.
+                False when the auto-pick judge will run its own wider search.
 
         Returns:
             List of match dictionaries with song info and Spotify results.
@@ -491,11 +541,12 @@ class JamBot(commands.Bot):
         spotify = SpotifyClient(guild_id=guild_id)
 
         for song in songs:
-            song_title = song['title']
+            # Keys like " – G" are not part of the song's name
+            song_title = strip_key_suffix(song['title']) or song['title']
             logger.info(f"Searching for song in guild {guild_id}: {song_title}")
 
-            # Check database first (guild-scoped)
-            db_song = self.db.get_song_by_title(guild_id, song_title)
+            # Check database first (guild-scoped, tolerant of case/punctuation/key suffixes)
+            db_song = self.db.find_song(guild_id, song_title)
             if db_song:
                 logger.info(f"Found stored version for: {song_title}")
                 match = {
@@ -509,11 +560,12 @@ class JamBot(commands.Bot):
                         'url': db_song['spotify_url'],
                         'uri': f"spotify:track:{db_song['spotify_track_id']}",
                     },
+                    'stored_source': db_song.get('selection_source') or 'admin',
                     'spotify_results': [],
                 }
             else:
                 # Search Spotify
-                spotify_results = spotify.search_song(song_title, limit=3)
+                spotify_results = spotify.search_song(song_title, limit=3) if search_missing else []
                 logger.info(f"Spotify search returned {len(spotify_results)} results")
                 match = {
                     'number': song['number'],
@@ -643,23 +695,40 @@ class JamBot(commands.Bot):
                 await msg.add_reaction(self.APPROVE_EMOJI)
                 # Auto-select stored version
                 workflow_data['selections'][match['number']] = match['stored_version']
+            elif match.get('auto_pick'):
+                # Judge was confident: pre-select it, but keep 1-3 reactions so the
+                # admin can swap to another option before the playlist is created.
+                workflow_data['selections'][str(match['number'])] = build_selections([match])[str(match['number'])]
+                await msg.add_reaction(self.APPROVE_EMOJI)
+                for i in range(min(len(match['spotify_results']), 3)):
+                    await msg.add_reaction(self.SELECT_EMOJIS[i])
             elif len(match['spotify_results']) == 0:
                 # No matches - add X emoji
                 await msg.add_reaction(self.REJECT_EMOJI)
-            elif len(match['spotify_results']) == 1:
+            elif len(match['spotify_results']) == 1 and not match.get('judge_rejected'):
                 # Single match - add checkmark to confirm
                 await msg.add_reaction(self.APPROVE_EMOJI)
                 # Auto-select the single result
                 workflow_data['selections'][match['number']] = match['spotify_results'][0]
             else:
-                # Multiple matches - add number emojis
+                # Multiple matches (or a single one the judge rejected) - add number emojis
                 for i in range(min(len(match['spotify_results']), 3)):
                     await msg.add_reaction(self.SELECT_EMOJIS[i])
 
         # Send summary and final approval message
-        summary_msg = await dm_channel.send(
-            "✅ **Review complete! React with ✅ to create the playlist or ❌ to cancel.**"
-        )
+        pending = [
+            m for m in song_matches
+            if not m.get('stored_version') and not m.get('auto_pick')
+        ]
+        auto_count = sum(1 for m in song_matches if m.get('auto_pick'))
+        summary_text = "✅ **Review complete! React with ✅ to create the playlist or ❌ to cancel.**"
+        if auto_count:
+            summary_text = (
+                f"🤖 **{auto_count} song(s) were picked automatically and "
+                f"{len(pending)} need your decision.** Change any pick by reacting 1️⃣-3️⃣ "
+                f"or replying with a Spotify link (your choice is remembered).\n\n" + summary_text
+            )
+        summary_msg = await dm_channel.send(summary_text)
         await summary_msg.add_reaction(self.APPROVE_EMOJI)
         await summary_msg.add_reaction(self.REJECT_EMOJI)
 
@@ -707,6 +776,34 @@ class JamBot(commands.Bot):
             embed.add_field(name="Artist", value=track['artist'], inline=True)
             embed.add_field(name="Album", value=track['album'], inline=True)
 
+        elif match.get('auto_pick'):
+            # Confident judge pick: pre-selected, admin may change it
+            track = match['auto_pick']
+            pct = int(round(float(track.get('confidence') or 0) * 100))
+            embed = discord.Embed(
+                title=f"{song_num}. {song_title}",
+                description=(
+                    f"🤖 **Auto-picked** ({pct}% confident)\n"
+                    f"_{track.get('reason', '')}_\n"
+                    "React 1️⃣-3️⃣ or reply with a Spotify link to change it."
+                ),
+                color=discord.Color.teal()
+            )
+            embed.add_field(
+                name="Track",
+                value=f"[{track['name']}]({track['url']})\n{track['url']}",
+                inline=False
+            )
+            embed.add_field(name="Artist", value=track['artist'], inline=True)
+            embed.add_field(name="Album", value=track['album'], inline=True)
+            others = match['spotify_results'][1:3]
+            for i, alt in enumerate(others, start=1):
+                embed.add_field(
+                    name=f"{self.SELECT_EMOJIS[i]} Alternative",
+                    value=f"[{alt['name']}]({alt['url']})\n{alt['artist']} - {alt['album']}",
+                    inline=False
+                )
+
         elif not match['spotify_results']:
             # No matches
             embed = discord.Embed(
@@ -715,7 +812,7 @@ class JamBot(commands.Bot):
                 color=discord.Color.red()
             )
 
-        elif len(match['spotify_results']) == 1:
+        elif len(match['spotify_results']) == 1 and not match.get('judge_rejected'):
             # Single match
             track = match['spotify_results'][0]
             embed = discord.Embed(
@@ -738,12 +835,26 @@ class JamBot(commands.Bot):
                 description=f"🎵 **{len(match['spotify_results'])} matches found - React to select**",
                 color=discord.Color.gold()
             )
-            for i, track in enumerate(match['spotify_results'][:5]):
+            suggestion = match.get('suggestion') or {}
+            for i, track in enumerate(match['spotify_results'][:3]):
+                star = " ⭐ judge's best guess" if suggestion.get('id') and suggestion.get('id') == track.get('id') else ""
                 embed.add_field(
-                    name=f"{self.SELECT_EMOJIS[i]} Option {i + 1}",
+                    name=f"{self.SELECT_EMOJIS[i]} Option {i + 1}{star}",
                     value=f"[{track['name']}]({track['url']})\n{track['artist']} - {track['album']}\n{track['url']}",
                     inline=False
                 )
+
+        # Judge commentary for songs it was not confident enough to auto-approve
+        suggestion = match.get('suggestion')
+        if suggestion and not match.get('auto_pick') and not match['stored_version']:
+            pct = int(round(float(suggestion.get('confidence') or 0) * 100))
+            if match.get('judge_rejected'):
+                note = f"🤖 None of these looked like the right song. {suggestion.get('reason', '')}"
+            else:
+                note = f"🤖 Not sure enough to auto-pick ({pct}%). {suggestion.get('reason', '')}"
+            embed.set_footer(text=note[:2000])
+        elif match.get('stored_version') and match.get('stored_source') == 'auto':
+            embed.set_footer(text="Chosen automatically earlier. Reply with a Spotify link to replace it.")
 
         return embed
 
@@ -947,13 +1058,16 @@ class JamBot(commands.Bot):
             for song_num in sorted(selections.keys(), key=int):
                 track = selections[song_num]
 
-                # Find original song title from matches (compare with int since match['number'] is int)
-                song_title = next(
-                    m['title'] for m in workflow['song_matches']
+                # Find original song match (compare with int since match['number'] is int)
+                match_for_song = next(
+                    m for m in workflow['song_matches']
                     if m['number'] == int(song_num)
                 )
+                song_title = match_for_song['title']
+                selection_source = track.get('selection_source') or 'admin'
 
-                # Add/update song in database
+                # Add/update song in database. Auto picks are stored as the preferred
+                # version, marked 'auto' so admins can tell and override them.
                 song_id = self.db.add_or_update_song(
                     guild_id=guild_id or 0,
                     song_title=song_title,
@@ -961,8 +1075,21 @@ class JamBot(commands.Bot):
                     spotify_track_name=track['name'],
                     artist=track['artist'],
                     album=track['album'],
-                    spotify_url=track['url']
+                    spotify_url=track['url'],
+                    selection_source=selection_source,
+                    auto_confidence=track.get('auto_confidence'),
+                    auto_reason=track.get('auto_reason'),
                 )
+
+                # Close the loop on the judge's decision (used to measure agreement)
+                if match_for_song.get('decision_id'):
+                    try:
+                        self.db.resolve_pick_decision(
+                            match_for_song['decision_id'], track['id'],
+                            'auto' if selection_source == 'auto' else 'admin'
+                        )
+                    except Exception as e:
+                        logger.warning(f"Could not resolve pick decision: {e}")
 
                 # Link song to setlist
                 self.db.add_setlist_song(setlist_id, song_id, position=int(song_num))
@@ -1020,12 +1147,28 @@ class JamBot(commands.Bot):
                 }
 
             # Notify approvers
-            await self.notify_admin(
+            admin_message = (
                 f"✅ **Playlist created successfully!**\n"
                 f"{playlist_info['url']}\n"
-                f"Posted to <#{target_channel_id}>",
-                guild_id=guild_id
+                f"Posted to <#{target_channel_id}>"
             )
+            auto_lines = []
+            for m in workflow['song_matches']:
+                pick = m.get('auto_pick')
+                if pick and selections.get(str(m['number']), {}).get('selection_source') == 'auto':
+                    pct = int(round(float(pick.get('confidence') or 0) * 100))
+                    auto_lines.append(
+                        f"- **{m['title']}**: {pick['name']} - {pick['artist']} ({pct}%) {pick.get('reason', '')}"
+                    )
+            if auto_lines:
+                admin_message += (
+                    ("\n\n🤖 **Posted automatically, no approval needed.**" if workflow.get('auto_posted') else
+                     "\n\n🤖 **Auto-picked songs:**") +
+                    "\n" + "\n".join(auto_lines) +
+                    "\n\nWrong version? Run `/jambot-song-override` with the song title and a Spotify link; "
+                    "it fixes the playlist and is remembered for next time."
+                )
+            await self.notify_admin(admin_message[:1900], guild_id=guild_id)
 
             logger.info(f"Successfully created playlist: {playlist_name}")
             logger.info(f"Cleaning up workflow {workflow.get('summary_message_id')} after successful creation")

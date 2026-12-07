@@ -180,6 +180,28 @@ class Database:
         CREATE INDEX IF NOT EXISTS idx_chord_charts_guild_title ON chord_charts(guild_id, title);
         CREATE INDEX IF NOT EXISTS idx_chord_charts_title_trgm ON chord_charts USING gin (title gin_trgm_ops);
 
+        CREATE TABLE IF NOT EXISTS song_pick_decisions (
+            id SERIAL PRIMARY KEY,
+            guild_id BIGINT NOT NULL,
+            song_title TEXT NOT NULL,
+            normalized_title TEXT NOT NULL,
+            mode TEXT NOT NULL,
+            outcome TEXT NOT NULL,
+            model TEXT,
+            pick_track_id TEXT,
+            confidence REAL,
+            reason TEXT,
+            flags JSONB,
+            candidates JSONB,
+            final_track_id TEXT,
+            final_source TEXT,
+            agreed BOOLEAN,
+            created_at TIMESTAMP DEFAULT NOW(),
+            resolved_at TIMESTAMP
+        );
+
+        CREATE INDEX IF NOT EXISTS idx_song_pick_decisions_guild ON song_pick_decisions(guild_id, created_at);
+
         CREATE TABLE IF NOT EXISTS generation_history (
             id SERIAL PRIMARY KEY,
             chart_id INTEGER REFERENCES chord_charts(id),
@@ -253,6 +275,27 @@ class Database:
                           WHERE table_name = 'bot_configuration' AND column_name = 'premium_setup_at') THEN
                 ALTER TABLE bot_configuration ADD COLUMN premium_setup_at TIMESTAMP;
             END IF;
+            -- Auto song picking
+            IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                          WHERE table_name = 'songs' AND column_name = 'selection_source') THEN
+                ALTER TABLE songs ADD COLUMN selection_source TEXT DEFAULT 'admin';
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                          WHERE table_name = 'songs' AND column_name = 'auto_confidence') THEN
+                ALTER TABLE songs ADD COLUMN auto_confidence REAL;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                          WHERE table_name = 'songs' AND column_name = 'auto_reason') THEN
+                ALTER TABLE songs ADD COLUMN auto_reason TEXT;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                          WHERE table_name = 'bot_configuration' AND column_name = 'auto_pick_mode') THEN
+                ALTER TABLE bot_configuration ADD COLUMN auto_pick_mode TEXT;
+            END IF;
+            IF NOT EXISTS (SELECT 1 FROM information_schema.columns
+                          WHERE table_name = 'bot_configuration' AND column_name = 'auto_pick_threshold') THEN
+                ALTER TABLE bot_configuration ADD COLUMN auto_pick_threshold REAL;
+            END IF;
             -- Enable pg_trgm extension for fuzzy text search
             CREATE EXTENSION IF NOT EXISTS pg_trgm;
         END $$;
@@ -294,7 +337,10 @@ class Database:
         spotify_track_name: str,
         artist: str,
         album: str,
-        spotify_url: str
+        spotify_url: str,
+        selection_source: str = 'admin',
+        auto_confidence: Optional[float] = None,
+        auto_reason: Optional[str] = None,
     ) -> int:
         """Add a new song or update existing song's last_used date within a specific guild.
 
@@ -306,6 +352,12 @@ class Database:
             artist: Artist name.
             album: Album name.
             spotify_url: Spotify URL for the track.
+            selection_source: Who chose this version: 'admin' (human approved),
+                'auto' (LLM judge, no human step) or 'override' (admin replaced an
+                auto pick). If the stored track is unchanged the existing source is
+                kept, so reusing a song never changes who chose it.
+            auto_confidence: Judge confidence when selection_source is 'auto'.
+            auto_reason: Judge's short reason when selection_source is 'auto'.
 
         Returns:
             Song ID (existing or newly created).
@@ -318,21 +370,217 @@ class Database:
             # Use upsert (INSERT ... ON CONFLICT)
             cursor.execute(
                 """INSERT INTO songs
-                   (guild_id, song_title, spotify_track_id, spotify_track_name, artist, album, spotify_url, first_used, last_used)
-                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)
+                   (guild_id, song_title, spotify_track_id, spotify_track_name, artist, album, spotify_url,
+                    first_used, last_used, selection_source, auto_confidence, auto_reason)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
                    ON CONFLICT (guild_id, song_title) DO UPDATE SET
                        last_used = EXCLUDED.last_used,
+                       selection_source = CASE
+                           WHEN songs.spotify_track_id = EXCLUDED.spotify_track_id
+                               THEN COALESCE(songs.selection_source, 'admin')
+                           ELSE EXCLUDED.selection_source END,
+                       auto_confidence = CASE
+                           WHEN songs.spotify_track_id = EXCLUDED.spotify_track_id
+                               THEN songs.auto_confidence
+                           ELSE EXCLUDED.auto_confidence END,
+                       auto_reason = CASE
+                           WHEN songs.spotify_track_id = EXCLUDED.spotify_track_id
+                               THEN songs.auto_reason
+                           ELSE EXCLUDED.auto_reason END,
                        spotify_track_id = EXCLUDED.spotify_track_id,
                        spotify_track_name = EXCLUDED.spotify_track_name,
                        artist = EXCLUDED.artist,
                        album = EXCLUDED.album,
                        spotify_url = EXCLUDED.spotify_url
                    RETURNING id""",
-                (guild_id, song_title, spotify_track_id, spotify_track_name, artist, album, spotify_url, today, today)
+                (guild_id, song_title, spotify_track_id, spotify_track_name, artist, album, spotify_url,
+                 today, today, selection_source, auto_confidence, auto_reason)
             )
             song_id = cursor.fetchone()[0]
-            logger.info(f"Added/updated song in database for guild {guild_id}: {song_title}")
+            logger.info(
+                f"Added/updated song in database for guild {guild_id}: {song_title} "
+                f"(source={selection_source})"
+            )
             return song_id
+
+    def find_song(self, guild_id: int, song_title: str) -> Optional[Dict[str, Any]]:
+        """Find the stored preferred version of a song, tolerant of formatting.
+
+        Tries an exact title match first, then a normalised comparison (case,
+        punctuation, curly quotes, leading "The", and trailing key suffixes such as
+        " - G"), so "Dark Hollow – C" finds a version stored as "Dark Hollow".
+
+        Args:
+            guild_id: Discord guild (server) ID.
+            song_title: Title as it appeared in the setlist.
+
+        Returns:
+            Stored song row as a dict, or None.
+        """
+        from src.song_titles import normalize_title
+
+        exact = self.get_song_by_title(guild_id, song_title)
+        if exact:
+            return exact
+
+        wanted = normalize_title(song_title)
+        if not wanted:
+            return None
+
+        with self.get_connection() as conn:
+            cursor = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+            cursor.execute(
+                "SELECT * FROM songs WHERE guild_id = %s ORDER BY last_used DESC",
+                (guild_id,)
+            )
+            for row in cursor.fetchall():
+                if normalize_title(row['song_title']) == wanted:
+                    return dict(row)
+        return None
+
+    def get_style_examples(self, guild_id: int, limit: int = 25) -> List[Dict[str, Any]]:
+        """Recent human-approved picks, used as few-shot examples for the judge.
+
+        Auto-picked rows are excluded so the judge never learns from its own output.
+
+        Args:
+            guild_id: Discord guild (server) ID.
+            limit: Maximum number of examples.
+
+        Returns:
+            List of dicts with song_title, spotify_track_name, artist, album.
+        """
+        with self.get_connection() as conn:
+            cursor = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+            cursor.execute(
+                """SELECT song_title, spotify_track_name, artist, album
+                   FROM songs
+                   WHERE guild_id = %s AND COALESCE(selection_source, 'admin') <> 'auto'
+                   ORDER BY last_used DESC, id DESC
+                   LIMIT %s""",
+                (guild_id, limit)
+            )
+            return [dict(r) for r in cursor.fetchall()]
+
+    def get_auto_pick_settings(self, guild_id: int) -> Dict[str, Any]:
+        """Per-guild auto-pick overrides (None values mean 'use the server default')."""
+        with self.get_connection() as conn:
+            cursor = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+            cursor.execute(
+                "SELECT auto_pick_mode, auto_pick_threshold FROM bot_configuration WHERE guild_id = %s",
+                (guild_id,)
+            )
+            row = cursor.fetchone()
+            if not row:
+                return {'mode': None, 'threshold': None}
+            return {'mode': row['auto_pick_mode'], 'threshold': row['auto_pick_threshold']}
+
+    def set_auto_pick_settings(
+        self,
+        guild_id: int,
+        mode: Optional[str] = None,
+        threshold: Optional[float] = None,
+    ) -> bool:
+        """Update per-guild auto-pick settings. Returns False if the guild is not configured."""
+        sets, params = [], []
+        if mode is not None:
+            sets.append("auto_pick_mode = %s")
+            params.append(mode)
+        if threshold is not None:
+            sets.append("auto_pick_threshold = %s")
+            params.append(threshold)
+        if not sets:
+            return True
+        params.append(guild_id)
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                f"UPDATE bot_configuration SET {', '.join(sets)} WHERE guild_id = %s",
+                tuple(params)
+            )
+            return cursor.rowcount > 0
+
+    def record_pick_decision(
+        self,
+        guild_id: int,
+        song_title: str,
+        mode: str,
+        outcome: str,
+        model: Optional[str] = None,
+        pick_track_id: Optional[str] = None,
+        confidence: Optional[float] = None,
+        reason: Optional[str] = None,
+        flags: Optional[List[str]] = None,
+        candidates: Optional[List[Dict[str, Any]]] = None,
+    ) -> int:
+        """Log one judge decision. Returns the decision id."""
+        from src.song_titles import normalize_title
+
+        slim = [
+            {k: c.get(k) for k in ('id', 'name', 'artist', 'album', 'duration_ms', 'popularity')}
+            for c in (candidates or [])
+        ]
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """INSERT INTO song_pick_decisions
+                   (guild_id, song_title, normalized_title, mode, outcome, model, pick_track_id,
+                    confidence, reason, flags, candidates)
+                   VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)
+                   RETURNING id""",
+                (guild_id, song_title, normalize_title(song_title), mode, outcome, model,
+                 pick_track_id, confidence, reason, json.dumps(flags or []), json.dumps(slim))
+            )
+            return cursor.fetchone()[0]
+
+    def resolve_pick_decision(
+        self,
+        decision_id: int,
+        final_track_id: str,
+        final_source: str,
+    ) -> None:
+        """Record what actually ended up stored for a decision ('auto', 'admin' or 'override')."""
+        with self.get_connection() as conn:
+            cursor = conn.cursor()
+            cursor.execute(
+                """UPDATE song_pick_decisions
+                   SET final_track_id = %s,
+                       final_source = %s,
+                       agreed = (pick_track_id IS NOT NULL AND pick_track_id = %s),
+                       resolved_at = NOW()
+                   WHERE id = %s""",
+                (final_track_id, final_source, final_track_id, decision_id)
+            )
+
+    def get_latest_decision_for_song(self, guild_id: int, song_title: str) -> Optional[Dict[str, Any]]:
+        """Most recent judge decision for a song (matched on normalised title)."""
+        from src.song_titles import normalize_title
+
+        with self.get_connection() as conn:
+            cursor = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+            cursor.execute(
+                """SELECT * FROM song_pick_decisions
+                   WHERE guild_id = %s AND normalized_title = %s
+                   ORDER BY id DESC LIMIT 1""",
+                (guild_id, normalize_title(song_title))
+            )
+            row = cursor.fetchone()
+            return dict(row) if row else None
+
+    def get_latest_playlist_containing_song(self, guild_id: int, song_id: int) -> Optional[Dict[str, Any]]:
+        """Most recent setlist playlist (with a Spotify playlist id) that includes a song."""
+        with self.get_connection() as conn:
+            cursor = conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor)
+            cursor.execute(
+                """SELECT s.id, s.date, s.playlist_name, s.spotify_playlist_id, s.spotify_playlist_url
+                   FROM setlists s
+                   JOIN setlist_songs ss ON ss.setlist_id = s.id
+                   WHERE s.guild_id = %s AND ss.song_id = %s AND s.spotify_playlist_id IS NOT NULL
+                   ORDER BY s.created_at DESC LIMIT 1""",
+                (guild_id, song_id)
+            )
+            row = cursor.fetchone()
+            return dict(row) if row else None
 
     def create_setlist(self, guild_id: int, date: str, time: str, playlist_name: str) -> int:
         """Create a new setlist record for a specific guild.

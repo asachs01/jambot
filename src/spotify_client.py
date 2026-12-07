@@ -403,6 +403,90 @@ class SpotifyClient:
             logger.error(f"Error searching for song '{song_title}': {e}")
             return []
 
+    def search_candidates(self, song_title: str, limit: int = 8, extra_queries: Optional[List[str]] = None) -> List[Dict[str, Any]]:
+        """Gather a wider, de-duplicated candidate pool for the auto-pick judge.
+
+        Unlike search_song (which stops at the first query that returns anything and
+        keeps only a few results), this merges several query styles so the right
+        recording is more likely to be in the pool.
+
+        Args:
+            song_title: Clean song title (no key suffix).
+            limit: Maximum number of candidates to return.
+            extra_queries: Additional free-text queries (e.g. judge-suggested refinements).
+
+        Returns:
+            List of track dictionaries (see _extract_track_info).
+        """
+        queries = [f'track:"{song_title}"', song_title]
+        song_lower = song_title.lower()
+        for key, variations in self.SONG_VARIATIONS.items():
+            if key in song_lower:
+                queries.extend(f'track:"{v}"' for v in variations)
+        queries.extend(extra_queries or [])
+
+        per_query = min(10, max(limit, 5))  # Spotify caps search page size at 10 for many apps
+        result_lists: List[List[Dict[str, Any]]] = []
+        for query in queries:
+            try:
+                results = self._direct_search(query=query, limit=per_query)
+            except Exception as e:
+                logger.warning(f"Candidate search failed for query {query!r}: {e}")
+                continue
+            result_lists.append(self._extract_track_info(results.get('tracks', {}).get('items', [])))
+
+        # Round-robin across queries so one noisy query cannot crowd out the others.
+        seen = set()
+        pool: List[Dict[str, Any]] = []
+        for rank in range(per_query):
+            for tracks in result_lists:
+                if rank < len(tracks) and tracks[rank]['id'] not in seen:
+                    seen.add(tracks[rank]['id'])
+                    pool.append(tracks[rank])
+        return pool[:limit]
+
+    def replace_track_in_playlist(self, playlist_id: str, old_track_id: str, new_track: Dict[str, Any]) -> bool:
+        """Swap one track for another in an existing playlist, keeping its position.
+
+        Args:
+            playlist_id: Spotify playlist ID.
+            old_track_id: Spotify ID of the track to remove.
+            new_track: Track dict (needs 'id' and 'uri') to insert in its place.
+
+        Returns:
+            True if the old track was found and replaced.
+        """
+        if self.sp is None:
+            raise Exception("Spotify client not authenticated. Use /jambot-spotify-setup to reconnect.")
+
+        position = None
+        offset = 0
+        while position is None:
+            page = self._retry_api_call(
+                self.sp.playlist_items, playlist_id, fields='items(track(id)),next', limit=100, offset=offset
+            )
+            items = page.get('items', [])
+            for idx, entry in enumerate(items):
+                if (entry.get('track') or {}).get('id') == old_track_id:
+                    position = offset + idx
+                    break
+            if position is not None or not page.get('next') or not items:
+                break
+            offset += len(items)
+
+        if position is None:
+            logger.warning(f"Track {old_track_id} not found in playlist {playlist_id}; nothing replaced")
+            return False
+
+        self._retry_api_call(
+            self.sp.playlist_remove_all_occurrences_of_items, playlist_id, [old_track_id]
+        )
+        self._retry_api_call(
+            self.sp.playlist_add_items, playlist_id=playlist_id, items=[new_track['uri']], position=position
+        )
+        logger.info(f"Replaced track {old_track_id} with {new_track['id']} in playlist {playlist_id} at {position}")
+        return True
+
     def _extract_track_info(self, items: List[Dict]) -> List[Dict[str, Any]]:
         """Extract relevant track information from Spotify search results.
 
@@ -421,6 +505,12 @@ class SpotifyClient:
                 'album': (item.get('album') or {}).get('name') or 'Unknown Album',
                 'url': item['external_urls']['spotify'],
                 'uri': item['uri'],
+                # Extra signals for the auto-pick judge. Spotify has been trimming
+                # fields (e.g. popularity) for some apps, so all of these are optional.
+                'duration_ms': item.get('duration_ms'),
+                'popularity': item.get('popularity'),
+                'release_date': (item.get('album') or {}).get('release_date'),
+                'album_type': (item.get('album') or {}).get('album_type'),
             }
             tracks.append(track)
         return tracks

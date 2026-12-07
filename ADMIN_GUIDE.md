@@ -130,6 +130,18 @@ Once you approve:
 4. Stores the song versions in the database for future jams
 5. Sends you a confirmation DM
 
+## Automatic Song Picking
+
+If your server owner has turned on automatic picking (`/jambot-autopick`), you only review songs the AI
+is unsure about:
+
+- Songs with a stored version, or a confident AI pick, arrive pre-selected (AI picks show the confidence and
+  a one-line reason).
+- Unsure songs show the AI's ranking with its best guess marked with a star. React 1️⃣-3️⃣ or reply with a Spotify link.
+- If every song is confident, the playlist posts on its own and you get a DM listing the AI's picks.
+- Wrong version? `/jambot-song-override` with the song title and a Spotify link. It fixes the latest
+  playlist and the new version is remembered next time.
+
 ## Manual Song Management
 
 ### Override a Song After Approval

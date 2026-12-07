@@ -74,6 +74,20 @@ class Config:
     # Model for natural language @mention intent parsing (should be fast and cheap)
     INTENT_MODEL = os.getenv('JAMBOT_INTENT_MODEL', 'anthropic/claude-haiku-3')
 
+    # Automatic song picking (LLM judge) -- see docs in CONFIGURATION.md.
+    # Mode is a server-wide default; each guild can override it with /jambot-autopick.
+    #   off    - today's behaviour: admins approve every new song (default)
+    #   shadow - the judge runs and is logged, but admins still approve everything
+    #   auto   - confident picks are saved and the playlist posts without a human step
+    AUTO_PICK_MODE = os.getenv('JAMBOT_AUTO_PICK_MODE', 'off').strip().lower()
+    # Minimum judge confidence (0-1) for a pick to be auto-approved.
+    AUTO_PICK_THRESHOLD = float(os.getenv('JAMBOT_AUTO_PICK_THRESHOLD', '0.85'))
+    # Model used by the judge (OpenRouter model id). Needs OPENROUTER_API_KEY.
+    AUTO_PICK_MODEL = os.getenv('JAMBOT_AUTO_PICK_MODEL', 'anthropic/claude-haiku-4.5')
+    AUTO_PICK_TIMEOUT = float(os.getenv('JAMBOT_AUTO_PICK_TIMEOUT', '30'))
+    # How many Spotify candidates the judge sees per song.
+    AUTO_PICK_MAX_CANDIDATES = int(os.getenv('JAMBOT_AUTO_PICK_MAX_CANDIDATES', '8'))
+
     # Custom system prompt for chart generation (optional - uses default if not set)
     CHORD_CHART_SYSTEM_PROMPT = os.getenv('CHORD_CHART_SYSTEM_PROMPT')
 

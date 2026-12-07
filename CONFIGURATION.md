@@ -244,6 +244,54 @@ redis-cli ping
 # Expected: PONG
 ```
 
+## Automatic Song Picking (AI judge)
+
+Optional. When a setlist contains songs with no stored Spotify version, JamBot can have an LLM
+choose the version instead of asking an admin.
+
+**How a song is decided**
+
+1. A stored preferred version is always used first.
+2. Otherwise JamBot gathers up to `JAMBOT_AUTO_PICK_MAX_CANDIDATES` Spotify candidates and asks the judge
+   (via OpenRouter) to pick one. It weighs title/artist match, original vs live/karaoke/cover/tribute, the
+   jam's past admin-approved picks (as style examples), duration and popularity, and returns a pick, a
+   0-1 confidence and a one-line reason.
+3. Hard guardrails run after the model: karaoke/tribute/"in the style of" versions and tracks whose title
+   does not match the requested song can never be auto-approved, whatever the model says.
+4. Confidence at or above the threshold: the pick is saved as the preferred version (marked `auto`).
+   Below it, or no good match: that song goes to the normal approval DM (judge's ranking and reasoning
+   attached, best guess marked with a star). The playlist posts as soon as every song is resolved, with no
+   human step if none were unsure.
+5. If the AI service is down, misconfigured, or returns garbage, JamBot falls back to the normal approval
+   flow for the affected songs. It never blocks a setlist.
+
+**Modes** (`/jambot-autopick`, admin only; server default from `JAMBOT_AUTO_PICK_MODE`)
+
+| Mode | Behaviour |
+|------|-----------|
+| `off` | Classic behaviour. Default. |
+| `shadow` | The judge runs and every decision is logged to `song_pick_decisions`, but admins see and approve exactly what they do today. Run this for a few weeks to measure agreement before turning on `auto`. |
+| `auto` | Confident picks are saved and posted without approval. |
+
+**Environment variables**
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `OPENROUTER_API_KEY` | none | Required for the judge (same key the intent parser and Premium API use). |
+| `JAMBOT_AUTO_PICK_MODE` | `off` | Server-wide default mode. |
+| `JAMBOT_AUTO_PICK_THRESHOLD` | `0.85` | Confidence needed to auto-approve. Raise it to be stricter. |
+| `JAMBOT_AUTO_PICK_MODEL` | `anthropic/claude-haiku-4.5` | OpenRouter model id. Roughly a cent or two per setlist. |
+| `JAMBOT_AUTO_PICK_TIMEOUT` | `30` | Seconds per judge call. |
+| `JAMBOT_AUTO_PICK_MAX_CANDIDATES` | `8` | Candidates shown to the judge. |
+
+**Overriding a pick.** `/jambot-song-override song:<title> spotify_url:<link>` (approvers and admins)
+replaces the remembered version (marked `override`), records the correction against the judge's decision,
+and swaps the track in the most recent playlist that contains the song.
+
+**Measuring accuracy.** `scripts/eval_song_picker.py` builds a fixture from past human approvals
+(read-only) and reports how often the judge agrees with admins at each threshold. In `shadow`/`auto` mode
+you can also query `song_pick_decisions` (`agreed`, `final_source`) directly.
+
 ## Best Practices
 
 1. **Have at least 2 approvers** for redundancy

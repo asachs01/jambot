@@ -7,6 +7,15 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Added
+- **Automatic song picking** (off by default). For songs with no stored version, an LLM judge (via OpenRouter) chooses among Spotify candidates, weighing title/artist match, original vs live/karaoke/tribute, the jam's past approved picks, duration and popularity. Confident picks are saved as the preferred version (marked `auto`) and the playlist posts with no human step; unsure songs go to the normal approval DM with the judge's ranking and reasoning. Modes `off` / `shadow` / `auto` and a confidence threshold are configurable per server with `/jambot-autopick` or via `JAMBOT_AUTO_PICK_*` env vars. See CONFIGURATION.md.
+- `/jambot-song-override` lets an approver replace the remembered version of any song (including an auto pick); it also swaps the track in the latest playlist.
+- `song_pick_decisions` table logs every judge decision and what was finally chosen; `scripts/eval_song_picker.py` scores the judge against past admin approvals.
+- Spotify search now gathers a wider candidate pool (duration, popularity, release date) for the judge.
+
+### Fixed
+- Setlists that write keys as `Song – G` (dash instead of parentheses) put the key in the song title, so Spotify searches were noisy and stored versions could not match when a song was called in a different key. Keys are now stripped and stored-version lookup ignores case, punctuation, curly quotes, a leading "The", and key suffixes.
+
 ### Changed
 - **BREAKING**: Chord chart PDF generation, transposition, and rendering now use Premium API instead of local code
 - Manual chart creation via modal now uses Premium API for PDF rendering
