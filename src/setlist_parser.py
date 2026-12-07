@@ -2,6 +2,7 @@
 import re
 from typing import Optional, List, Dict, Tuple
 from src.logger import logger
+from src.song_titles import strip_key_suffix
 
 
 class SetlistParser:
@@ -150,12 +151,10 @@ class SetlistParser:
                 song_number = int(match.group(1))
                 song_title = match.group(2).strip()
 
-                # Remove all trailing keys (anything in parentheses) from the song title
-                # This handles cases like "Song Title (A) (faster)" where multiple keys exist
-                song_title = re.sub(r'\s*\([^)]+\)\s*$', '', song_title).strip()
-                # Keep removing until no more trailing parentheses
-                while re.search(r'\s*\([^)]+\)\s*$', song_title):
-                    song_title = re.sub(r'\s*\([^)]+\)\s*$', '', song_title).strip()
+                # Remove trailing keys/notes: "(A) (faster)", " – G", "– Am".
+                # Keys must never leak into the title: it is used for the Spotify
+                # search and as the stored-version lookup key.
+                song_title = strip_key_suffix(song_title)
 
                 logger.debug(f"Found song: {song_number}. {song_title}")
                 # key = match.group(3)  # We ignore the key for now

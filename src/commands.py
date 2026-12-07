@@ -7,6 +7,7 @@ import bcrypt
 from src.logger import logger
 from src.database import Database
 from src.setlist_parser import SetlistParser
+from src.autopick_commands import register_autopick_commands
 from src.premium_client import (
     PremiumClient,
     InvalidTokenError,
@@ -1886,5 +1887,7 @@ class JambotCommands:
                     f"Error loading purchase options: {str(e)}",
                     ephemeral=True
                 )
+
+        register_autopick_commands(self.tree, self.bot, self.db)
 
         logger.info("Slash commands registered")
