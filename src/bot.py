@@ -2,7 +2,6 @@
 import discord
 from discord.ext import commands, tasks
 from typing import Optional, List, Dict, Any, Tuple
-import asyncio
 from src.config import Config
 from src.logger import logger
 from src.database import Database
@@ -341,7 +340,7 @@ class JamBot(commands.Bot):
                     break
 
             if not workflow_id or song_number is None:
-                logger.info(f"DM reply not associated with any active workflow")
+                logger.info("DM reply not associated with any active workflow")
                 logger.info(f"  Replied message ID: {replied_msg_id}")
                 logger.info(f"  Active workflow IDs: {list(self.active_workflows.keys())}")
                 return
@@ -666,13 +665,6 @@ class JamBot(commands.Bot):
         # Create DM channel
         dm_channel = await user.create_dm()
 
-        # Build approval message
-        embed = discord.Embed(
-            title=f"🎵 Setlist Approval: {setlist_data['time']} jam on {setlist_data['date']}",
-            description="Please review and approve the song selections below.",
-            color=discord.Color.blue()
-        )
-
         # Track selections for this workflow
         workflow_data = {
             'setlist_data': setlist_data,
@@ -765,7 +757,7 @@ class JamBot(commands.Bot):
             track = match['stored_version']
             embed = discord.Embed(
                 title=f"{song_num}. {song_title}",
-                description=f"✅ **Stored Version (Pre-approved)**",
+                description="✅ **Stored Version (Pre-approved)**",
                 color=discord.Color.green()
             )
             embed.add_field(
@@ -817,7 +809,7 @@ class JamBot(commands.Bot):
             track = match['spotify_results'][0]
             embed = discord.Embed(
                 title=f"{song_num}. {song_title}",
-                description=f"✅ **1 match found - React to approve**",
+                description="✅ **1 match found - React to approve**",
                 color=discord.Color.blue()
             )
             embed.add_field(

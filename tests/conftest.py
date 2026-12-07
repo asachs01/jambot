@@ -2,8 +2,7 @@
 import os
 import tempfile
 import pytest
-from unittest.mock import MagicMock, AsyncMock, patch
-from typing import Dict, Any
+from unittest.mock import MagicMock, AsyncMock
 
 
 def pytest_addoption(parser):

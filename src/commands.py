@@ -732,10 +732,10 @@ class SetlistPatternConfirmView(View):
 
         await interaction.response.edit_message(
             content=(
-                f"✅ **Pattern confirmed!**\n\n"
-                f"Jambot will now recognize setlists in this format.\n"
-                f"The default patterns have been verified to work with your setlist format.\n\n"
-                f"**Test it:** Post a setlist message (or use `/jambot-process`) and Jambot will recognize it."
+                "✅ **Pattern confirmed!**\n\n"
+                "Jambot will now recognize setlists in this format.\n"
+                "The default patterns have been verified to work with your setlist format.\n\n"
+                "**Test it:** Post a setlist message (or use `/jambot-process`) and Jambot will recognize it."
             ),
             view=None
         )

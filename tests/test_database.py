@@ -1,8 +1,6 @@
 """Tests for the Database class."""
 import json
-import pytest
-from unittest.mock import MagicMock, patch, call
-from contextlib import contextmanager
+from unittest.mock import MagicMock, patch
 
 
 class TestDatabaseConfiguration:

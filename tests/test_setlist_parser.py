@@ -1,5 +1,4 @@
 """Tests for the SetlistParser class."""
-import pytest
 from src.setlist_parser import SetlistParser
 
 
