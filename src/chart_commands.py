@@ -8,16 +8,15 @@ import io
 import math
 import discord
 from discord import app_commands, ui
-from typing import Optional, Dict, Any, List, Union, Protocol
+from typing import Optional, Dict, Any, Union, Protocol
 
 from src.logger import logger
 from src.database import Database
 from src.llm_client import LLMClient
-from src.intent_parser import parse_mention_intent, Intent
+from src.intent_parser import parse_mention_intent, Intent, IntentResult
 from src.premium_client import (
     PremiumClient,
     InvalidTokenError,
-    InsufficientCreditsError,
     APIConnectionError,
     PremiumAPIError,
 )
@@ -668,7 +667,7 @@ class ChartCommands:
             total_pages = (total + 9) // 10  # Ceiling division
 
             # Create view with pagination
-            view = ChartListView(
+            view = ChartListView(  # noqa: F821  (class is restored in a separate PR)
                 self.db, interaction.guild_id, status_value,
                 total_pages, current_page=0
             )

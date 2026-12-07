@@ -1,7 +1,6 @@
 """Tests for rate limiting functionality."""
 import pytest
-import asyncio
-from unittest.mock import AsyncMock, patch, MagicMock
+from unittest.mock import AsyncMock, patch
 from src.rate_limiter import RateLimiter
 
 

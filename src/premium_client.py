@@ -3,7 +3,6 @@ import aiohttp
 import asyncio
 from typing import Optional, Dict, Any, List
 from dataclasses import dataclass
-from enum import Enum
 
 from src.config import Config
 from src.logger import logger
@@ -360,52 +359,6 @@ class PremiumClient:
                     raise PremiumAPIError(f"Premium API error: {response.status} - {body.get('error', 'Unknown')}")
 
                 # Return PDF bytes
-                return await response.read()
-
-        except aiohttp.ClientConnectorError as e:
-            logger.error(f"Failed to connect to Premium API: {e}")
-            raise APIConnectionError(f"Unable to connect to Premium API: {e}")
-        except asyncio.TimeoutError:
-            logger.error(f"Premium API request timed out after {self.timeout}s")
-            raise APIConnectionError(f"Premium API request timed out after {self.timeout}s")
-
-    async def render_pdf(
-        self,
-        token: str,
-        chart_data: Dict[str, Any]
-    ) -> bytes:
-        """Render chart data to PDF using the API's TNBGJ format.
-
-        This does NOT charge credits - it only renders existing chart data
-        that was previously generated.
-
-        Args:
-            token: Premium API token.
-            chart_data: Chart data dict with title, key, sections, and optional lyrics.
-
-        Returns:
-            PDF file bytes.
-
-        Raises:
-            InvalidTokenError: If token is invalid.
-            APIConnectionError: If connection fails.
-        """
-        logger.info(f"Rendering PDF for '{chart_data.get('title', 'Unknown')}'")
-
-        url = f"{self.base_url}/api/v1/render-pdf"
-        headers = self._get_headers(token)
-
-        try:
-            session = await self._get_session()
-            async with session.post(url, headers=headers, json=chart_data) as response:
-                if response.status == 401:
-                    raise InvalidTokenError("Invalid or expired API token")
-                if response.status >= 500:
-                    raise APIServerError(f"Premium API server error: {response.status}")
-                if response.status >= 400:
-                    body = await response.json()
-                    raise PremiumAPIError(f"Premium API error: {response.status} - {body.get('error', 'Unknown')}")
-
                 return await response.read()
 
         except aiohttp.ClientConnectorError as e:
