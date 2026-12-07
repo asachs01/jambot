@@ -19,7 +19,7 @@ def main():
         bot = JamBot()
 
         logger.info("Attempting to connect to Discord...")
-        logger.info(f"Using bot token: {Config.DISCORD_BOT_TOKEN[:20]}...")
+        logger.info("Discord bot token loaded")
 
         bot.run(Config.DISCORD_BOT_TOKEN, log_handler=None)  # We handle logging ourselves
 
