@@ -15,7 +15,7 @@ psycopg2-binary==2.9.13
 # (TypeError: duplicate base class TimeoutError in aioredis.exceptions).
 # redis>=5.0.0 includes redis.asyncio which is the official successor to aioredis.
 # This provides identical functionality with Python 3.14 compatibility.
-redis==5.2.1
+redis==8.2.0
 
 # Logging
 # logging is built into Python
