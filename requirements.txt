@@ -1,8 +1,8 @@
 # Discord Bot
-discord.py==2.3.2
+discord.py==2.7.1
 
 # Spotify Integration
-spotipy==2.25.2
+spotipy==2.26.0
 
 # Environment Variables
 python-dotenv==1.2.4
@@ -45,7 +45,7 @@ pytest==9.2.0
 pytest-asyncio==1.5.0
 pytest-cov==7.1.0
 pytest-mock==3.17.0
-fakeredis==2.25.1
+fakeredis==2.41.0
 
 # LLM Prompt Generation
 jinja2>=3.1.0
