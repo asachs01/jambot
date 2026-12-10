@@ -1,13 +1,11 @@
 """Web server for Jambot setup and Spotify authentication."""
-from flask import Flask, redirect, request, render_template_string
+from flask import Flask, make_response, redirect, request, render_template_string
 from src.spotify_client import SpotifyClient
-from src.database import Database
+from src.config import Config
+from src import oauth_links
 from src.logger import logger
-import base64
-import json
 
 app = Flask(__name__)
-db = Database()
 
 # HTML template for setup page
 SETUP_TEMPLATE = """
@@ -88,50 +86,41 @@ SETUP_TEMPLATE = """
         {% if authenticated %}
         <div class="status success">
             <strong>✅ Spotify Connected!</strong><br>
-            Your bot is authenticated and ready to use.
+            Your Discord server is now connected to Spotify.
         </div>
-        <div class="info">
-            <strong>Next steps:</strong>
-            <ol>
-                <li>Add the bot to your Discord server</li>
-                <li>Use <code>/jambot-setup</code> to configure jam leaders and approvers</li>
-                <li>Post a setlist and the bot will create a Spotify playlist!</li>
-            </ol>
-        </div>
+        <p>You can close this window and return to Discord. Post a setlist in your channel and JamBot will create a playlist!</p>
         {% elif error %}
         <div class="status error">
-            <strong>❌ Authentication Failed</strong><br>
+            <strong>❌ {{ title or "Something went wrong" }}</strong><br>
             {{ error }}
         </div>
-        <a href="/" class="button">Try Again</a>
         {% else %}
-        <div class="status warning">
-            <strong>⚠️ Spotify Not Connected</strong><br>
-            You need to authenticate with Spotify before the bot can create playlists.
-        </div>
         <div class="info">
-            <strong>What this does:</strong><br>
-            Clicking the button below will redirect you to Spotify to authorize Jambot to create playlists on your behalf.
-            Your credentials are stored securely in the database.
+            <strong>Connect Spotify</strong><br>
+            Server admins connect Spotify from Discord: run <code>/jambot-spotify-setup</code>
+            and JamBot will send you a private, time-limited link.
         </div>
-        <a href="/auth" class="button">Connect with Spotify</a>
         {% endif %}
     </div>
 </body>
 </html>
 """
 
+_COOKIE = "jambot_oauth_nonce"
+
+
+def _page(status=200, **ctx):
+    ctx.setdefault("authenticated", False)
+    ctx.setdefault("error", None)
+    ctx.setdefault("title", None)
+    return render_template_string(SETUP_TEMPLATE, **ctx), status
+
+
 @app.route('/')
 def index():
-    """Show setup page with Spotify authentication status."""
-    try:
-        # Check if we already have valid tokens
-        spotify = SpotifyClient()
-        authenticated = spotify.is_authenticated()
-        return render_template_string(SETUP_TEMPLATE, authenticated=authenticated, error=None)
-    except Exception as e:
-        logger.error(f"Error checking authentication status: {e}", exc_info=True)
-        return render_template_string(SETUP_TEMPLATE, authenticated=False, error=str(e))
+    """Static landing page. Connecting Spotify happens from Discord, never from here."""
+    return _page()
+
 
 @app.route('/health')
 def health():
@@ -158,140 +147,86 @@ def health():
         **status
     }, 200
 
-@app.route('/auth')
-def auth():
-    """Redirect to Spotify authorization (legacy single-guild)."""
+@app.route('/spotify/auth/<token>')
+def spotify_auth(token):
+    """Start Spotify OAuth from a signed, expiring link issued by /jambot-spotify-setup."""
     try:
-        spotify = SpotifyClient()
-        auth_url = spotify.get_auth_url()
-        return redirect(auth_url)
+        grant = oauth_links.read_setup_token(token)
+    except oauth_links.LinkSecretNotConfigured:
+        logger.error("Spotify setup attempted but JAMBOT_LINK_SECRET is not configured")
+        return _page(503, title="Setup unavailable", error="Spotify setup links are not enabled on this server.")
+    except oauth_links.InvalidLink as e:
+        logger.warning(f"Rejected Spotify setup link: {e}")
+        return _page(400, title="Link expired or invalid",
+                     error="This setup link is invalid or has expired. Run /jambot-spotify-setup in Discord for a new one.")
+
+    try:
+        logger.info(f"Initiating Spotify auth for guild {grant.guild_id} by user {grant.user_id}")
+        state, nonce = oauth_links.make_oauth_state(grant.guild_id, grant.user_id)
+        spotify = SpotifyClient(guild_id=grant.guild_id)
+        response = make_response(redirect(spotify.get_auth_url(state=state)))
+        # Binds the callback to this browser; SameSite=Lax still sends it on Spotify's redirect back.
+        response.set_cookie(
+            _COOKIE, nonce, max_age=oauth_links.OAUTH_STATE_MAX_AGE, httponly=True,
+            secure=(Config.SPOTIFY_REDIRECT_URI or '').startswith('https'), samesite='Lax', path='/',
+        )
+        return response
     except Exception as e:
-        logger.error(f"Error generating auth URL: {e}", exc_info=True)
-        return render_template_string(SETUP_TEMPLATE, authenticated=False, error=f"Failed to generate auth URL: {str(e)}")
+        logger.error(f"Error generating auth URL for guild {grant.guild_id}: {e}", exc_info=True)
+        return _page(500, title="Authentication Error", error="Failed to start Spotify authentication. Please try again.")
+
 
 @app.route('/spotify/auth/<int:guild_id>/<int:user_id>')
-def spotify_auth_guild(guild_id, user_id):
-    """Initiate Spotify OAuth for a specific guild.
+def spotify_auth_legacy(guild_id, user_id):
+    """Old unsigned setup URL. Anyone could mint one, so it is permanently disabled."""
+    logger.warning(f"Rejected legacy unsigned Spotify setup URL for guild {guild_id}")
+    return _page(410, title="This link is no longer valid",
+                 error="Setup links are now personal and expire. Run /jambot-spotify-setup in Discord for a new one.")
 
-    Args:
-        guild_id: Discord guild ID to associate Spotify auth with.
-        user_id: Discord user ID who is authorizing.
 
-    Returns:
-        Redirect to Spotify authorization page with state parameter.
-    """
-    try:
-        logger.info(f"Initiating Spotify auth for guild {guild_id} by user {user_id}")
+@app.route('/auth')
+def auth_legacy():
+    """Legacy single-guild flow (guild 0). Disabled: the bot only uses per-guild tokens."""
+    return _page(410, title="This page is no longer available",
+                 error="Run /jambot-spotify-setup in Discord to connect Spotify.")
 
-        # Create state parameter with guild_id and user_id
-        state_data = {
-            'guild_id': guild_id,
-            'user_id': user_id
-        }
-        state = base64.b64encode(json.dumps(state_data).encode('utf-8')).decode('utf-8')
-
-        # Generate Spotify auth URL with state parameter
-        spotify = SpotifyClient(guild_id=guild_id)
-        auth_url = spotify.get_auth_url(state=state)
-
-        return redirect(auth_url)
-
-    except Exception as e:
-        logger.error(f"Error generating auth URL for guild {guild_id}: {e}", exc_info=True)
-        return render_template_string("""
-            <!DOCTYPE html>
-            <html>
-            <head>
-                <title>Authentication Error</title>
-                <style>
-                    body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 600px; margin: 50px auto; padding: 20px; background: #f5f5f5; }
-                    .card { background: white; padding: 30px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); }
-                    h1 { color: #e22134; margin-top: 0; }
-                    .error { padding: 20px; border-radius: 8px; background: #f8d7da; color: #721c24; border: 1px solid #f5c6cb; margin: 20px 0; }
-                </style>
-            </head>
-            <body>
-                <div class="card">
-                    <h1>❌ Authentication Error</h1>
-                    <div class="error">
-                        Failed to start Spotify authentication.<br>
-                        Error: {{ error }}
-                    </div>
-                    <p>Please try again or contact your server administrator.</p>
-                </div>
-            </body>
-            </html>
-        """, error=str(e))
 
 @app.route('/callback')
 def callback():
-    """Handle Spotify OAuth callback - supports both old and new multi-guild flow."""
+    """Spotify OAuth redirect target. Requires a valid signed state bound to this browser."""
+    error = request.args.get('error')
+    code = request.args.get('code')
+    state = request.args.get('state')
+
+    if error:
+        logger.warning(f"Spotify auth error: {error}")
+        return _page(400, title="Spotify authorization was not completed",
+                     error="Spotify did not authorize the connection. Run /jambot-spotify-setup to try again.")
+
+    if not code or not state:
+        return _page(400, title="Invalid request", error="Missing authorization data. Run /jambot-spotify-setup to start over.")
+
     try:
-        code = request.args.get('code')
-        error = request.args.get('error')
-        state = request.args.get('state')
+        grant = oauth_links.read_oauth_state(state, request.cookies.get(_COOKIE))
+    except oauth_links.LinkSecretNotConfigured:
+        logger.error("Spotify callback received but JAMBOT_LINK_SECRET is not configured")
+        return _page(503, title="Setup unavailable", error="Spotify setup links are not enabled on this server.")
+    except oauth_links.InvalidLink as e:
+        logger.warning(f"Rejected Spotify callback: {e}")
+        return _page(400, title="Link expired or invalid",
+                     error="This authorization could not be verified. Open the link from /jambot-spotify-setup in the same browser and try again.")
 
-        if error:
-            logger.error(f"Spotify auth error: {error}")
-            return render_template_string(SETUP_TEMPLATE, authenticated=False, error=f"Spotify authorization denied: {error}")
-
-        if not code:
-            return render_template_string(SETUP_TEMPLATE, authenticated=False, error="No authorization code received")
-
-        # Check if this is multi-guild auth (state parameter contains guild_id and user_id)
-        if state:
-            try:
-                # Decode state parameter
-                state_data = json.loads(base64.b64decode(state).decode('utf-8'))
-                guild_id = state_data.get('guild_id')
-                user_id = state_data.get('user_id')
-
-                if guild_id and user_id:
-                    # Multi-guild authentication flow
-                    logger.info(f"Multi-guild Spotify auth for guild {guild_id} by user {user_id}")
-                    spotify = SpotifyClient(guild_id=guild_id)
-                    spotify.authenticate_with_code(code, user_id=user_id)
-
-                    logger.info(f"Spotify authentication successful for guild {guild_id}")
-                    return render_template_string("""
-                        <!DOCTYPE html>
-                        <html>
-                        <head>
-                            <title>Spotify Connected!</title>
-                            <style>
-                                body { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; max-width: 600px; margin: 50px auto; padding: 20px; background: #f5f5f5; }
-                                .card { background: white; padding: 30px; border-radius: 8px; box-shadow: 0 2px 4px rgba(0,0,0,0.1); text-align: center; }
-                                h1 { color: #1DB954; margin-top: 0; }
-                                .status { padding: 20px; border-radius: 8px; background: #d4edda; color: #155724; border: 1px solid #c3e6cb; margin: 20px 0; }
-                            </style>
-                        </head>
-                        <body>
-                            <div class="card">
-                                <h1>✅ Spotify Connected!</h1>
-                                <div class="status">
-                                    Your Discord server is now connected to Spotify.<br>
-                                    Post a setlist in your Discord channel and JamBot will create a playlist!
-                                </div>
-                                <p>You can close this window and return to Discord.</p>
-                            </div>
-                        </body>
-                        </html>
-                    """)
-            except Exception as decode_error:
-                logger.error(f"Failed to decode state parameter: {decode_error}")
-                # Fall through to legacy auth
-
-        # Legacy single-guild authentication flow
-        logger.warning("Using legacy single-guild Spotify auth (deprecated)")
-        spotify = SpotifyClient()
-        spotify.authenticate_with_code(code)
-
-        logger.info("Spotify authentication successful via web setup (legacy)")
-        return render_template_string(SETUP_TEMPLATE, authenticated=True, error=None)
-
+    try:
+        logger.info(f"Spotify callback for guild {grant.guild_id} by user {grant.user_id}")
+        SpotifyClient(guild_id=grant.guild_id).authenticate_with_code(code, user_id=grant.user_id)
+        logger.info(f"Spotify authentication successful for guild {grant.guild_id}")
+        response = make_response(_page(authenticated=True)[0])
+        response.delete_cookie(_COOKIE, path='/')
+        return response
     except Exception as e:
         logger.error(f"Error in OAuth callback: {e}", exc_info=True)
-        return render_template_string(SETUP_TEMPLATE, authenticated=False, error=f"Authentication failed: {str(e)}")
+        return _page(500, title="Authentication failed", error="Spotify authentication failed. Please try again.")
+
 
 def run_server(host='0.0.0.0', port=8080):
     """Run the Flask web server.

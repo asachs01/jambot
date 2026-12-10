@@ -20,6 +20,11 @@ class Config:
     SPOTIFY_REDIRECT_URI = os.getenv('SPOTIFY_REDIRECT_URI')
     SPOTIFY_REFRESH_TOKEN = os.getenv('SPOTIFY_REFRESH_TOKEN')
 
+    # Secret used to sign /jambot-spotify-setup links and the OAuth state parameter.
+    # Generate with: python -c "import secrets; print(secrets.token_urlsafe(48))"
+    # Without it the web OAuth flow is disabled (fails closed).
+    LINK_SECRET = os.getenv('JAMBOT_LINK_SECRET')
+
     # Database Configuration
     # PostgreSQL connection URL (preferred for production)
     # Format: postgresql://user:password@host:port/database?sslmode=require
@@ -130,6 +135,13 @@ class Config:
 
         if missing:
             raise ValueError(f"Missing required environment variables: {', '.join(missing)}")
+
+        if not cls.LINK_SECRET:
+            import logging
+            logging.getLogger(__name__).warning(
+                "JAMBOT_LINK_SECRET not set - /jambot-spotify-setup links are disabled. "
+                "Existing Spotify connections keep working."
+            )
 
         # Warn if Redis is not configured (optional)
         if not cls.REDIS_URL or cls.REDIS_URL == 'redis://localhost:6379/0':
