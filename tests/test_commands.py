@@ -1,6 +1,6 @@
 """Tests for the JambotCommands class and slash commands."""
 import pytest
-from unittest.mock import MagicMock, AsyncMock, patch
+from unittest.mock import MagicMock, AsyncMock
 
 
 class TestConfigurationModal:
@@ -198,7 +198,6 @@ class TestSetlistPatternConfirmView:
 
         # Get the confirm button callback from the view
         # The decorator creates a button with callback, call it directly
-        button = MagicMock()
         await view.confirm_button.callback(mock_discord_interaction)
 
         # Should send ephemeral error
@@ -237,7 +236,7 @@ class TestStatusCommand:
         mock_bot = MagicMock()
         mock_bot.tree = MagicMock()
 
-        commands_handler = JambotCommands(bot=mock_bot, db=mock_database)
+        JambotCommands(bot=mock_bot, db=mock_database)
 
         # Manually test the status command logic
         config = mock_database.get_bot_configuration(mock_discord_interaction.guild_id)
@@ -257,7 +256,7 @@ class TestStatusCommand:
         mock_bot = MagicMock()
         mock_bot.tree = MagicMock()
 
-        commands_handler = JambotCommands(bot=mock_bot, db=mock_database)
+        JambotCommands(bot=mock_bot, db=mock_database)
 
         config = mock_database.get_bot_configuration(mock_discord_interaction.guild_id)
 
@@ -271,7 +270,6 @@ class TestProcessCommand:
     @pytest.mark.asyncio
     async def test_rejects_non_approver(self, mock_discord_interaction, mock_database):
         """Should reject users who are not approvers or admins."""
-        from src.commands import JambotCommands
 
         mock_database.get_approver_ids.return_value = [999888777]  # Different user
         mock_discord_interaction.user.guild_permissions = MagicMock()

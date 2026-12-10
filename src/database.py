@@ -3,7 +3,7 @@ import psycopg2
 import psycopg2.extras
 import json
 from datetime import datetime
-from typing import Optional, List, Dict, Any, Tuple
+from typing import Optional, List, Dict, Any
 from contextlib import contextmanager
 from src.config import Config
 from src.logger import logger

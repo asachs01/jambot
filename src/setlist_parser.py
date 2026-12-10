@@ -1,6 +1,6 @@
 """Setlist message parsing for Jambot."""
 import re
-from typing import Optional, List, Dict, Tuple
+from typing import Optional, Dict, Tuple
 from src.logger import logger
 from src.song_titles import strip_key_suffix
 
@@ -115,7 +115,7 @@ class SetlistParser:
                 f"numbered_list={has_numbered_list} | pattern={self._intro_pattern.pattern}"
             )
         else:
-            logger.debug(f"❌ Not a setlist - pattern didn't match")
+            logger.debug("❌ Not a setlist - pattern didn't match")
             logger.debug(f"Pattern: {self._intro_pattern.pattern}")
         return False
 
