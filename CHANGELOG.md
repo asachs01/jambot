@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+### Changed
+- Dependency maintenance consolidation: Discord.py 2.7.1, spotipy 2.26.0, redis 8.2.0, fakeredis 2.41.0; raised floors for httpx (>=0.29.0), jinja2 (>=3.1.6), and anthropic (>=2.17.0).
+- Docs site: Astro 7.4.14 and transitive lockfile bumps (h3, defu, nanoid).
+- GitHub Actions: checkout/setup-python/setup-node v7, upload-pages-artifact/deploy-pages v5.
+
 ### Added
 - **Automatic song picking** (off by default). For songs with no stored version, an LLM judge (via OpenRouter) chooses among Spotify candidates, weighing title/artist match, original vs live/karaoke/tribute, the jam's past approved picks, duration and popularity. Confident picks are saved as the preferred version (marked `auto`) and the playlist posts with no human step; unsure songs go to the normal approval DM with the judge's ranking and reasoning. Modes `off` / `shadow` / `auto` and a confidence threshold are configurable per server with `/jambot-autopick` or via `JAMBOT_AUTO_PICK_*` env vars. See CONFIGURATION.md.
 - `/jambot-song-override` lets an approver replace the remembered version of any song (including an auto pick); it also swaps the track in the latest playlist.
