@@ -36,7 +36,7 @@ httpx>=0.29.0  # used by src/intent_parser.py (also pulled in by openai)
 bcrypt==4.1.2
 
 # LLM Integration
-pydantic>=2.0.0
+pydantic>=2.14.4
 openai>=1.0.0
 anthropic>=2.17.0
 
