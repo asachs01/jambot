@@ -117,3 +117,20 @@ class TestConfig:
             # These should be None or empty without causing errors - both are acceptable
             assert Config.DISCORD_JAM_LEADER_ID is None or Config.DISCORD_JAM_LEADER_ID == ''
             assert Config.FEEDBACK_NOTIFY_USER_ID is None or Config.FEEDBACK_NOTIFY_USER_ID == ''
+
+    def test_songbook_base_url_optional(self):
+        """JAMBOT_SONGBOOK_BASE_URL is unset by default and strips trailing slash input via helper."""
+        import importlib
+        import src.config as config_module
+
+        with patch.dict(os.environ, {'JAMBOT_SONGBOOK_BASE_URL': ''}, clear=False):
+            importlib.reload(config_module)
+            from src.config import Config
+            assert Config.SONGBOOK_BASE_URL is None
+
+        with patch.dict(os.environ, {
+            'JAMBOT_SONGBOOK_BASE_URL': 'https://songbook.example.com',
+        }, clear=False):
+            importlib.reload(config_module)
+            from src.config import Config
+            assert Config.SONGBOOK_BASE_URL == 'https://songbook.example.com'

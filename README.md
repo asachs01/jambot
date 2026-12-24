@@ -180,6 +180,7 @@ All configuration is done via environment variables in `.env`:
 | `DATABASE_PATH` | SQLite database file path | ❌ (default: `/app/data/jambot.db`) |
 | `LOG_LEVEL` | Logging level (INFO, DEBUG, etc.) | ❌ (default: `INFO`) |
 | `LOG_FILE` | Log file path | ❌ (default: `/app/logs/jambot.log`) |
+| `JAMBOT_SONGBOOK_BASE_URL` | Static songbook base URL for "Playing This Week" links on playlist posts | ❌ (unset = disabled) |
 
 ## How It Works
 

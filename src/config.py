@@ -79,6 +79,12 @@ class Config:
     # Model for natural language @mention intent parsing (should be fast and cheap)
     INTENT_MODEL = os.getenv('JAMBOT_INTENT_MODEL', 'anthropic/claude-haiku-3')
 
+    # Optional static songbook base URL for "Playing This Week" deep links.
+    # When set (e.g. https://songbook.peterconnolly.co), playlist announcements
+    # include a pre-encoded link with that week's songs, keys, date, and Spotify
+    # playlist URL in the hash — no network call back to Jambot. Unset = disabled.
+    SONGBOOK_BASE_URL = (os.getenv('JAMBOT_SONGBOOK_BASE_URL') or '').strip() or None
+
     # Automatic song picking (LLM judge) -- see docs in CONFIGURATION.md.
     # Mode is a server-wide default; each guild can override it with /jambot-autopick.
     #   off    - today's behaviour: admins approve every new song (default)
