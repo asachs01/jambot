@@ -12,6 +12,7 @@ from src.chart_commands import ChartCommands
 from src.rate_limiter import RateLimiter
 from src.auto_pick import AutoPickService, all_songs_resolved, build_selections
 from src.song_titles import strip_key_suffix
+from src.songbook import build_playlist_announcement_message
 
 
 class JamBot(commands.Bot):
@@ -551,6 +552,8 @@ class JamBot(commands.Bot):
                 match = {
                     'number': song['number'],
                     'title': song_title,
+                    # Optional key from the setlist (songbook links); unused by Spotify/DB.
+                    'key': song.get('key'),
                     'stored_version': {
                         'id': db_song['spotify_track_id'],
                         'name': db_song['spotify_track_name'],
@@ -569,6 +572,7 @@ class JamBot(commands.Bot):
                 match = {
                     'number': song['number'],
                     'title': song_title,
+                    'key': song.get('key'),
                     'stored_version': None,
                     'spotify_results': spotify_results,
                 }
@@ -1116,16 +1120,19 @@ class JamBot(commands.Bot):
                 {'song_count': len(track_uris)}
             )
 
-            # Post to target channel with satisfaction reactions
+            # Post to target channel with satisfaction reactions.
+            # Both the admin-approval path and auto-post path share this method,
+            # so the optional songbook link is included for either when configured.
             target_channel = self.get_channel(target_channel_id)
             if target_channel:
-                playlist_msg = await target_channel.send(
-                    f"🎵 **Playlist created!**\n"
-                    f"**{playlist_name}**\n"
-                    f"{playlist_info['url']}\n"
-                    f"({len(track_uris)} songs)\n\n"
-                    f"_React with 👍 or 👎 to rate this playlist!_"
+                playlist_message = build_playlist_announcement_message(
+                    playlist_name=playlist_name,
+                    playlist_url=playlist_info['url'],
+                    song_count=len(track_uris),
+                    songs=setlist_data.get('songs') or [],
+                    date=setlist_data.get('date'),
                 )
+                playlist_msg = await target_channel.send(playlist_message)
                 # Add satisfaction reaction options
                 await playlist_msg.add_reaction("👍")
                 await playlist_msg.add_reaction("👎")

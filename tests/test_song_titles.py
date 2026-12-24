@@ -1,31 +1,50 @@
 """Tests for song title cleaning and normalisation."""
 import pytest
 
-from src.song_titles import normalize_title, strip_key_suffix, titles_match
+from src.song_titles import (
+    looks_like_key,
+    normalize_title,
+    split_title_and_key,
+    strip_key_suffix,
+    titles_match,
+)
 
 
-@pytest.mark.parametrize("raw,clean", [
-    ("Lonesome Road Blues\u2013 G", "Lonesome Road Blues"),   # en dash, no space (seen in production)
-    ("Are You Missing Me \u2013 G", "Are You Missing Me"),
-    ("Dark Hollow \u2013 C", "Dark Hollow"),
-    ("Blue Night \u2013 B", "Blue Night"),
-    ("Rank Stranger - Am", "Rank Stranger"),
-    ("Mountain Dew \u2014 F#m", "Mountain Dew"),
-    ("Sally Goodin \u2013 A (slow)", "Sally Goodin"),
-    ("Dark Hollow (C) (faster)", "Dark Hollow"),
-    ("Dark Hollow (C)", "Dark Hollow"),
-    ("Will the Circle Be Unbroken", "Will the Circle Be Unbroken"),
-    ("Bury Me Beneath the Willow", "Bury Me Beneath the Willow"),
-    ("  Farther Along \u2013 G  ", "Farther Along"),
-    ("", ""),
+@pytest.mark.parametrize("raw,clean,key", [
+    ("Lonesome Road Blues\u2013 G", "Lonesome Road Blues", "G"),   # en dash, no space (seen in production)
+    ("Are You Missing Me \u2013 G", "Are You Missing Me", "G"),
+    ("Dark Hollow \u2013 C", "Dark Hollow", "C"),
+    ("Blue Night \u2013 B", "Blue Night", "B"),
+    ("Rank Stranger - Am", "Rank Stranger", "Am"),
+    ("Mountain Dew \u2014 F#m", "Mountain Dew", "F#m"),
+    ("Sally Goodin \u2013 A (slow)", "Sally Goodin", "A"),
+    ("Dark Hollow (C) (faster)", "Dark Hollow", "C"),
+    ("Dark Hollow (C)", "Dark Hollow", "C"),
+    ("Will the Circle Be Unbroken", "Will the Circle Be Unbroken", None),
+    ("Bury Me Beneath the Willow", "Bury Me Beneath the Willow", None),
+    ("  Farther Along \u2013 G  ", "Farther Along", "G"),
+    ("", "", None),
 ])
-def test_strip_key_suffix(raw, clean):
+def test_strip_key_suffix(raw, clean, key):
     assert strip_key_suffix(raw) == clean
+    assert split_title_and_key(raw) == (clean, key)
 
 
 def test_lowercase_dash_word_is_not_a_key():
     assert strip_key_suffix("Take Me Home - a") == "Take Me Home - a"
+    assert split_title_and_key("Take Me Home - a") == ("Take Me Home - a", None)
     assert strip_key_suffix("Rock Salt and Nails - Live") == "Rock Salt and Nails - Live"
+
+
+def test_looks_like_key():
+    assert looks_like_key("G")
+    assert looks_like_key("Am")
+    assert looks_like_key("F#")
+    assert looks_like_key("Bb")
+    assert not looks_like_key("faster")
+    assert not looks_like_key("Live")
+    assert not looks_like_key("")
+    assert not looks_like_key(None)
 
 
 def test_normalize_ignores_case_punctuation_quotes_and_leading_the():

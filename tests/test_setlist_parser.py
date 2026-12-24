@@ -99,6 +99,49 @@ class TestSetlistParserParsing:
             assert '(' not in song['title']
             assert ')' not in song['title']
 
+    def test_preserves_parenthetical_keys(self, sample_setlist_message):
+        """Should keep optional keys alongside cleaned titles."""
+        parser = SetlistParser()
+        result = parser.parse_setlist(sample_setlist_message)
+
+        assert result is not None
+        assert [(s['title'], s['key']) for s in result['songs']] == [
+            ('Will the Circle Be Unbroken', 'G'),
+            ('Blue Moon of Kentucky', 'A'),
+            ('Foggy Mountain Breakdown', 'G'),
+            ('Man of Constant Sorrow', 'D'),
+            ('Rocky Top', 'A'),
+        ]
+
+    def test_songs_without_keys_have_null_key(self, sample_setlist_message_no_keys):
+        """Songs with no key annotation should still expose key=None."""
+        parser = SetlistParser()
+        result = parser.parse_setlist(sample_setlist_message_no_keys)
+
+        assert result is not None
+        for song in result['songs']:
+            assert 'key' in song
+            assert song['key'] is None
+
+    def test_custom_song_pattern_preserves_embedded_keys(self):
+        """Custom guild patterns that only capture title still get key extraction."""
+        # Pattern with only number + title groups (no dedicated key group).
+        parser = SetlistParser(song_pattern=r'^\s*(\d+)[.)]\s+(.+?)\s*$')
+        message = (
+            "Here's the setlist for the 7pm jam on January 15, 2024.\n"
+            "1. Dark Hollow (C)\n"
+            "2. Rocky Top - A\n"
+            "3. Amazing Grace\n"
+        )
+        result = parser.parse_setlist(message)
+
+        assert result is not None
+        assert [(s['title'], s['key']) for s in result['songs']] == [
+            ('Dark Hollow', 'C'),
+            ('Rocky Top', 'A'),
+            ('Amazing Grace', None),
+        ]
+
     def test_returns_none_for_invalid_message(self):
         """Should return None for messages that aren't setlists."""
         parser = SetlistParser()

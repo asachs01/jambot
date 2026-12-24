@@ -23,6 +23,9 @@ def test_dash_keys_are_stripped_from_titles():
         "Bury Me Beneath the Willow", "Dark Hollow", "Blue Night",
         "Man of Constant Sorrow", "Farther Along",
     ]
+    assert [s['key'] for s in parsed['songs']] == [
+        "G", "G", "A", "A", "C", "B", "G", "G",
+    ]
 
 
 def test_parenthetical_keys_still_work():
@@ -30,3 +33,4 @@ def test_parenthetical_keys_still_work():
         "Here's the setlist for the 7pm jam on January 15, 2024.\n\n1. Dark Hollow (C) (faster)\n2. Rocky Top (A)\n"
     )
     assert [s['title'] for s in parsed['songs']] == ["Dark Hollow", "Rocky Top"]
+    assert [s['key'] for s in parsed['songs']] == ["C", "A"]

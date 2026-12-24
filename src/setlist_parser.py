@@ -2,7 +2,7 @@
 import re
 from typing import Optional, Dict, Tuple
 from src.logger import logger
-from src.song_titles import strip_key_suffix
+from src.song_titles import looks_like_key, split_title_and_key
 
 
 class SetlistParser:
@@ -147,22 +147,35 @@ class SetlistParser:
             logger.debug(f"Looking for songs with pattern: {self._song_pattern.pattern}")
             for match in self._song_pattern.finditer(content):
                 # group(1) is the song number, group(2) is the song title
-                # group(3) is the optional key, group(4) is optional notes after key
+                # group(3) may be the optional key (default pattern / custom patterns)
+                # group(4) is optional notes after key
                 song_number = int(match.group(1))
-                song_title = match.group(2).strip()
+                raw_title = match.group(2).strip()
 
                 # Remove trailing keys/notes: "(A) (faster)", " – G", "– Am".
                 # Keys must never leak into the title: it is used for the Spotify
-                # search and as the stored-version lookup key.
-                song_title = strip_key_suffix(song_title)
+                # search and as the stored-version lookup key. Preserve the key
+                # separately for songbook / Playing This Week links.
+                song_title, key = split_title_and_key(raw_title)
 
-                logger.debug(f"Found song: {song_number}. {song_title}")
-                # key = match.group(3)  # We ignore the key for now
+                # Prefer an explicit regex capture group when it looks like a key
+                # (covers the default parenthetical pattern and guild custom patterns
+                # that expose the key as group 3 while leaving group 2 clean).
+                if match.lastindex and match.lastindex >= 3:
+                    group_key = match.group(3)
+                    if group_key and looks_like_key(group_key):
+                        key = group_key.strip()
+
+                logger.debug(
+                    f"Found song: {song_number}. {song_title}"
+                    + (f" ({key})" if key else "")
+                )
 
                 if song_title:
                     songs.append({
                         'number': song_number,
                         'title': song_title,
+                        'key': key,
                     })
 
             if not songs:

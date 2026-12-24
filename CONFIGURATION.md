@@ -302,6 +302,31 @@ and swaps the track in the most recent playlist that contains the song.
 (read-only) and reports how often the judge agrees with admins at each threshold. In `shadow`/`auto` mode
 you can also query `song_pick_decisions` (`agreed`, `final_source`) directly.
 
+## Playing This Week Songbook Links
+
+Optional. When a Spotify playlist is posted to Discord (admin approval or auto-post), JamBot can
+also include a link to a static bluegrass songbook that opens a "Playing This Week" view for that
+setlist. Songs, keys, date, and the Spotify playlist URL are encoded entirely in the URL hash — the
+songbook never calls back to Jambot.
+
+**Environment variable**
+
+| Variable | Default | Purpose |
+|----------|---------|---------|
+| `JAMBOT_SONGBOOK_BASE_URL` | unset (disabled) | Base URL of the songbook site (trailing slash stripped). Example: `https://songbook.peterconnolly.co` |
+
+When unset, Discord playlist announcements are unchanged. When set, the message includes a markdown
+link labeled **Songbook / Playing This Week** pointing at:
+
+```
+{base}/#/this-week?d=<date>&s=<newline-separated Title — Key lines>&p=<spotify_playlist_url>
+```
+
+Empty `d` / `p` values are omitted. Song lines use an em dash (` — `) between title and key when a
+key was parsed from the setlist; songs without a key are listed as title only.
+
+**Related files:** `src/songbook.py`, `src/config.py`, `.env.example`
+
 ## Best Practices
 
 1. **Have at least 2 approvers** for redundancy
