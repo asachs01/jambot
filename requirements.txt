@@ -37,7 +37,7 @@ bcrypt==5.1.0
 
 # LLM Integration
 pydantic>=2.14.4
-openai>=3.74.1
+openai>=3.76.1
 anthropic>=2.23.0
 
 # Testing
